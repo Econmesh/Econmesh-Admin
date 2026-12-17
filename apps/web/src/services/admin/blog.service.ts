@@ -1,4 +1,5 @@
 import type {
+  BlogPdfImportResponse,
   BlogPost,
   BlogPostCreatePayload,
   BlogPostListParams,
@@ -62,6 +63,16 @@ export const adminBlogService = {
     return api.post<BlogPost>(
       `/admin/blog/posts/${id}/disable`,
       undefined,
+      { auth: true },
+    );
+  },
+
+  async importPdf(file: File) {
+    const formData = new FormData();
+    formData.append("file", file);
+    return api.upload<BlogPdfImportResponse>(
+      "/admin/blog/posts/import-pdf",
+      formData,
       { auth: true },
     );
   },

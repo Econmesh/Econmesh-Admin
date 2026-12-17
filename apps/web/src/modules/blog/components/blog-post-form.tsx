@@ -3,8 +3,8 @@
 import { Button } from "@econmesh-admin/ui/components/button";
 import { Textarea } from "@econmesh-admin/ui/components/textarea";
 import { Select } from "@econmesh-admin/ui/components/select";
-import { Loader2 } from "lucide-react";
-import { useState } from "react";
+import { FileUp, Loader2 } from "lucide-react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 
 import {
@@ -18,6 +18,7 @@ import {
   BLOG_STATUS_OPTIONS,
   EMPTY_BLOG_FORM,
   blogPostFormSchema,
+  hasVisibleContent,
   isoToLocalDatetime,
   normalizeBlogPayload,
   type BlogPostFormValues,
@@ -28,6 +29,7 @@ import type {
   BlogPostCreatePayload,
   BlogPostUpdatePayload,
 } from "@/types/api";
+import { adminBlogService } from "@/services/admin/blog.service";
 import { ApiError, getValidationFieldErrors } from "@/utils/errors";
 
 type BlogPostFormProps =
@@ -150,6 +152,11 @@ export function BlogPostForm(props: BlogPostFormProps) {
       </div>
 
       <FormField id="content" label="Conteúdo *" error={errors.content}>
+        <BlogPdfImport
+          disabled={loading}
+          hasContent={hasVisibleContent(values.content)}
+          onImported={(content) => updateField("content", content)}
+        />
         <BlogEditor
           value={values.content}
           onChange={(content) => updateField("content", content)}
@@ -264,7 +271,7 @@ export function BlogPostForm(props: BlogPostFormProps) {
         </FormField>
       </div>
 
-      <FormField id="cover" label="Imagem de capa">
+      <FormField id="cover" label="Imagem de capa (opcional)">
         <BlogCoverUpload
           value={cover}
           disabled={loading}
@@ -289,5 +296,88 @@ export function BlogPostForm(props: BlogPostFormProps) {
         </Button>
       </div>
     </form>
+  );
+}
+
+function BlogPdfImport({
+  disabled,
+  hasContent,
+  onImported,
+}: {
+  disabled?: boolean;
+  hasContent: boolean;
+  onImported: (content: Record<string, unknown>) => void;
+}) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [importing, setImporting] = useState(false);
+
+  async function handleFile(file: File | null) {
+    if (!file) return;
+    const isPdf =
+      file.type === "application/pdf" ||
+      file.name.toLowerCase().endsWith(".pdf");
+    if (!isPdf) {
+      toast.error("Selecione um arquivo PDF.");
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      toast.error("O PDF deve ter no máximo 10 MB.");
+      return;
+    }
+    if (
+      hasContent &&
+      !window.confirm("Substituir o conteúdo atual pelo texto do PDF?")
+    ) {
+      if (inputRef.current) inputRef.current.value = "";
+      return;
+    }
+
+    setImporting(true);
+    try {
+      const result = await adminBlogService.importPdf(file);
+      onImported(result.content);
+      toast.success(
+        "PDF importado como texto. Imagens, tabelas e colunas não são reconstruídas.",
+      );
+    } catch (error) {
+      toast.error(
+        error instanceof ApiError
+          ? error.message
+          : "Não foi possível importar o PDF.",
+      );
+    } finally {
+      setImporting(false);
+      if (inputRef.current) inputRef.current.value = "";
+    }
+  }
+
+  return (
+    <div className="mb-2 space-y-2">
+      <input
+        ref={inputRef}
+        type="file"
+        accept="application/pdf"
+        className="hidden"
+        disabled={disabled || importing}
+        onChange={(event) => void handleFile(event.target.files?.[0] ?? null)}
+      />
+      <Button
+        type="button"
+        variant="outline"
+        disabled={disabled || importing}
+        onClick={() => inputRef.current?.click()}
+      >
+        {importing ? (
+          <Loader2 className="size-4 animate-spin" aria-hidden />
+        ) : (
+          <FileUp className="size-4" aria-hidden />
+        )}
+        {importing ? "Importando…" : "Importar PDF"}
+      </Button>
+      <p className="text-muted-foreground text-xs">
+        O PDF entra como texto com títulos, negrito, itálico, cor e listas.
+        Imagens, tabelas e colunas não são reconstruídas.
+      </p>
+    </div>
   );
 }
