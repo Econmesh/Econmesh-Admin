@@ -854,6 +854,10 @@ export interface BlogPostListResponse {
   has_more: boolean;
 }
 
+export interface BlogPdfImportResponse {
+  content: Record<string, unknown>;
+}
+
 export interface BlogPostCreatePayload {
   title: string;
   content: Record<string, unknown>;
