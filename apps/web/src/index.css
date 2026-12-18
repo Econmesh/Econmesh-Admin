@@ -1,2 +1,58 @@
 @import "@econmesh-admin/ui/globals.css";
 @import "./styles/theme-overrides.css";
+
+.blog-editor h2,
+.blog-editor h3,
+.blog-editor h4 {
+  line-height: 1.25;
+  margin: 1rem 0 0.4rem;
+}
+
+.blog-editor h2 {
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+
+.blog-editor h3 {
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.blog-editor h4 {
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+.blog-editor p {
+  margin: 0.35rem 0;
+}
+
+.blog-editor ul,
+.blog-editor ol {
+  margin: 0.4rem 0;
+  padding-left: 1.25rem;
+}
+
+.blog-editor ul {
+  list-style: disc;
+}
+
+.blog-editor ol {
+  list-style: decimal;
+}
+
+.blog-editor blockquote {
+  border-left: 3px solid var(--border);
+  font-style: italic;
+  margin: 0.75rem 0;
+  padding-left: 0.75rem;
+}
+
+.blog-editor a {
+  text-decoration: underline;
+}
+
+.blog-editor mark {
+  border-radius: 0.15rem;
+  padding: 0 0.15em;
+}

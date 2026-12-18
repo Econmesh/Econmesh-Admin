@@ -24,7 +24,7 @@ function isTipTapDoc(value: unknown): boolean {
   return doc.type === "doc" && Array.isArray(doc.content);
 }
 
-function hasVisibleContent(value: unknown): boolean {
+export function hasVisibleContent(value: unknown): boolean {
   if (!isTipTapDoc(value)) return false;
   const walk = (nodes: unknown[]): boolean => {
     for (const node of nodes) {
