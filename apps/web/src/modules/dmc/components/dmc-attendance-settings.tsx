@@ -1,11 +1,17 @@
 "use client";
 
+import { Badge } from "@econmesh-admin/ui/components/badge";
 import { Button } from "@econmesh-admin/ui/components/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@econmesh-admin/ui/components/card";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
-import { dmcAdminService, type AuditEvent, type DmcQueue } from "@/services/dmc/dmc.service";
+import {
+  dmcAdminService,
+  type AuditEvent,
+  type DmcQueue,
+  type DmcQueueAgent,
+} from "@/services/dmc/dmc.service";
 import { ApiError } from "@/utils/errors";
 
 export function DmcAttendanceSettings() {
@@ -24,7 +30,11 @@ export function DmcAttendanceSettings() {
 
   if (!queue) return null;
 
-  const orderLabel = queue.agents.map((agent) => agent.name ?? agent.email ?? "Agente").join(" → ");
+  const agents = queue.agents.filter((person) => person.role !== "admin");
+  const admins = queue.agents.filter((person) => person.role === "admin");
+  const orderLabel = [...agents, ...admins]
+    .map((person) => person.name ?? person.email ?? "Pessoa")
+    .join(" → ");
   const nextAgent = queue.agents.find((agent) => agent.user_id === queue.next_agent_user_id);
 
   async function setMode(mode: "manual" | "round_robin") {
@@ -36,14 +46,16 @@ export function DmcAttendanceSettings() {
     }
   }
 
-  async function move(index: number, direction: -1 | 1) {
-    const next = [...queue!.agents];
+  async function move(group: "agent" | "admin", index: number, direction: -1 | 1) {
+    const source = group === "admin" ? admins : agents;
     const target = index + direction;
-    if (target < 0 || target >= next.length) return;
-    const [item] = next.splice(index, 1);
-    next.splice(target, 0, item!);
+    if (target < 0 || target >= source.length) return;
+    const nextGroup = [...source];
+    const [item] = nextGroup.splice(index, 1);
+    nextGroup.splice(target, 0, item!);
+    const ordered = group === "admin" ? [...agents, ...nextGroup] : [...nextGroup, ...admins];
     try {
-      setQueue(await dmcAdminService.reorder(next.map((agent) => agent.user_id)));
+      setQueue(await dmcAdminService.reorder(ordered.map((person) => person.user_id)));
     } catch (error) {
       toast.error(error instanceof ApiError ? error.message : "Falha ao reordenar.");
     }
@@ -91,35 +103,18 @@ export function DmcAttendanceSettings() {
         <p className="text-sm text-muted-foreground">
           Próximo: {nextAgent ? (nextAgent.name ?? nextAgent.email) : "Nenhum agente disponível"}
         </p>
-        <div className="space-y-2">
-          {queue.agents.map((agent, index) => (
-            <div key={agent.user_id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-sm">
-              <div>
-                <p className="font-medium">{agent.name ?? agent.email}</p>
-                <p className="text-muted-foreground">
-                  {agent.is_active ? "Ativo" : "Inativo"} · {agent.available ? "Disponível" : "Indisponível"} ·{" "}
-                  {agent.open_count} pendentes · {agent.in_progress_count} em atendimento
-                </p>
-              </div>
-              <div className="flex gap-2">
-                <Button type="button" size="sm" variant="outline" onClick={() => void move(index, -1)}>
-                  Subir
-                </Button>
-                <Button type="button" size="sm" variant="outline" onClick={() => void move(index, 1)}>
-                  Descer
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => void toggleAvailability(agent.user_id, !agent.available)}
-                >
-                  {agent.available ? "Indisponível" : "Disponível"}
-                </Button>
-              </div>
-            </div>
-          ))}
-        </div>
+        <QueueSection
+          title="Agentes DMC"
+          people={agents}
+          onMove={(index, direction) => void move("agent", index, direction)}
+          onToggle={(userId, available) => void toggleAvailability(userId, available)}
+        />
+        <QueueSection
+          title="Administradores"
+          people={admins}
+          onMove={(index, direction) => void move("admin", index, direction)}
+          onToggle={(userId, available) => void toggleAvailability(userId, available)}
+        />
         {audit.length > 0 ? (
           <div className="space-y-1 text-xs text-muted-foreground">
             {audit.map((event) => (
@@ -131,5 +126,66 @@ export function DmcAttendanceSettings() {
         ) : null}
       </CardContent>
     </Card>
+  );
+}
+
+function QueueSection({
+  title,
+  people,
+  onMove,
+  onToggle,
+}: {
+  title: string;
+  people: DmcQueueAgent[];
+  onMove: (index: number, direction: -1 | 1) => void;
+  onToggle: (userId: string, available: boolean) => void;
+}) {
+  const isAdminSection = title === "Administradores";
+  return (
+    <section className="space-y-2" aria-label={title}>
+      <div className="flex items-center gap-2">
+        <h3 className="text-sm font-semibold">{title}</h3>
+        <Badge variant={isAdminSection ? "secondary" : "default"}>{people.length}</Badge>
+      </div>
+      {people.length === 0 ? (
+        <p className="text-sm text-muted-foreground">Nenhum nesta seção.</p>
+      ) : (
+        people.map((person, index) => (
+          <div
+            key={person.user_id}
+            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-sm"
+          >
+            <div>
+              <p className="flex items-center gap-2 font-medium">
+                {person.name ?? person.email}
+                <Badge variant={isAdminSection ? "secondary" : "default"}>
+                  {isAdminSection ? "Admin" : "Agente"}
+                </Badge>
+              </p>
+              <p className="text-muted-foreground">
+                {person.is_active ? "Ativo" : "Inativo"} · {person.available ? "Disponível" : "Indisponível"} ·{" "}
+                {person.open_count} pendentes · {person.in_progress_count} em atendimento
+              </p>
+            </div>
+            <div className="flex gap-2">
+              <Button type="button" size="sm" variant="outline" onClick={() => onMove(index, -1)}>
+                Subir
+              </Button>
+              <Button type="button" size="sm" variant="outline" onClick={() => onMove(index, 1)}>
+                Descer
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => onToggle(person.user_id, !person.available)}
+              >
+                {person.available ? "Indisponível" : "Disponível"}
+              </Button>
+            </div>
+          </div>
+        ))
+      )}
+    </section>
   );
 }

@@ -15,6 +15,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { useSupport } from "@/contexts/support-context";
+import { StartDiagnosticButton } from "@/modules/diagnostics/components/start-diagnostic-button";
 import { DmcTicketAssignBox } from "@/modules/dmc/components/dmc-ticket-assign";
 import { DocumentReviewPanel } from "@/modules/support/components/document-review-panel";
 import { SupportMessageThread } from "@/modules/support/components/support-message-thread";
@@ -255,7 +256,10 @@ export function SupportTicketDetailView({ ticketId }: Props) {
       </div>
 
       {ticket.interest === "dmc" ? (
-        <DmcTicketAssignBox ticket={ticket} onAssigned={() => void loadTicket()} />
+        <div className="flex flex-wrap items-center gap-2">
+          <DmcTicketAssignBox ticket={ticket} onAssigned={() => void loadTicket()} />
+          <StartDiagnosticButton ticketId={ticket.id} companyId={ticket.company_id} />
+        </div>
       ) : null}
 
       {isDocumentReview && ticket.company_id ? (

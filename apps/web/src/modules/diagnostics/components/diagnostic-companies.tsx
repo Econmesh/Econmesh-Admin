@@ -2,72 +2,63 @@
 
 import { Badge } from "@econmesh-admin/ui/components/badge";
 import { Button } from "@econmesh-admin/ui/components/button";
-import { Card, CardContent } from "@econmesh-admin/ui/components/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@econmesh-admin/ui/components/card";
 import { Input } from "@econmesh-admin/ui/components/input";
 import { Skeleton } from "@econmesh-admin/ui/components/skeleton";
-import { Building2, ClipboardList, History, Play, Search } from "lucide-react";
+import { ClipboardList, Play } from "lucide-react";
 import type { Route } from "next";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { EmptyState } from "@/components/feedback/empty-state";
 import { ProgressIndicator } from "@/modules/diagnostics/components/progress-indicator";
-import { formatCnpj, formatDateTime } from "@/modules/diagnostics/lib/rules";
+import { formatDateTime } from "@/modules/diagnostics/lib/rules";
+import { formatCnpj, isValidCnpj } from "@/modules/companies/schemas";
 import {
   diagnosticsService,
-  type DiagnosticCompanyItem,
+  type DiagnosticAssignmentItem,
+  type DiagnosticSummary,
 } from "@/services/dmc/diagnostics.service";
 import { ApiError } from "@/utils/errors";
-
-function normalize(text: string) {
-  return text
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase();
-}
 
 export function DiagnosticCompanies() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const focusCompanyId = searchParams.get("empresa");
-  const [items, setItems] = useState<DiagnosticCompanyItem[] | null>(null);
+  const ticketFromQuery = searchParams.get("ticket");
+  const [items, setItems] = useState<DiagnosticAssignmentItem[] | null>(null);
+  const [openDiagnostics, setOpenDiagnostics] = useState<DiagnosticSummary[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [query, setQuery] = useState("");
   const [starting, setStarting] = useState<string | null>(null);
+  const [showUnregistered, setShowUnregistered] = useState(Boolean(ticketFromQuery));
 
   useEffect(() => {
-    void diagnosticsService
-      .companies()
-      .then((data) => setItems(data.items))
+    void Promise.all([diagnosticsService.assignments(), diagnosticsService.list()])
+      .then(([assignments, diagnostics]) => {
+        setItems(assignments.items);
+        setOpenDiagnostics(
+          diagnostics.items.filter((item) => item.status !== "completed"),
+        );
+      })
       .catch((err) =>
-        setError(err instanceof ApiError ? err.message : "Não foi possível carregar as empresas."),
+        setError(
+          err instanceof ApiError ? err.message : "Não foi possível carregar as atribuições.",
+        ),
       );
   }, []);
 
-  const filtered = useMemo(() => {
-    if (!items) return [];
-    const term = normalize(query.trim());
-    const digits = query.replace(/\D/g, "");
-    return items.filter((item) => {
-      if (focusCompanyId && !term && item.company_id !== focusCompanyId) return false;
-      if (!term) return true;
-      return (
-        normalize(item.legal_name).includes(term) ||
-        normalize(item.trade_name ?? "").includes(term) ||
-        normalize(item.sector ?? "").includes(term) ||
-        (digits.length > 0 && item.tax_id.includes(digits))
-      );
-    });
-  }, [items, query, focusCompanyId]);
+  const ticket = items?.find((item) => item.ticket_id === ticketFromQuery) ?? null;
 
-  const inProgress = (items ?? []).filter((item) => item.open_diagnostic);
-
-  async function start(item: DiagnosticCompanyItem) {
-    setStarting(item.company_id);
+  async function startRegistered(item: DiagnosticAssignmentItem) {
+    if (!item.company_id) {
+      setShowUnregistered(true);
+      router.replace(`/dashboard/diagnosticos?ticket=${item.ticket_id}` as Route);
+      return;
+    }
+    setStarting(item.ticket_id);
     try {
-      const detail = await diagnosticsService.start(item.company_id);
+      const detail = await diagnosticsService.start(item.company_id, item.ticket_id);
       router.push(`/dashboard/diagnosticos/${detail.id}` as Route);
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : "Não foi possível iniciar o diagnóstico.");
@@ -77,17 +68,34 @@ export function DiagnosticCompanies() {
 
   return (
     <div className="space-y-8">
-      <div>
-        <h1 className="text-2xl font-semibold">Diagnóstico de Maturidade Circular</h1>
-        <p className="text-sm text-muted-foreground">
-          Selecione uma empresa da sua carteira para iniciar ou continuar o diagnóstico.
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold">Diagnóstico de Maturidade Circular</h1>
+          <p className="text-sm text-muted-foreground">
+            Solicitações atribuídas a você. Inicie o diagnóstico da empresa, inclusive se ela ainda
+            não tiver cadastro.
+          </p>
+        </div>
+        <Button type="button" onClick={() => setShowUnregistered(true)}>
+          Iniciar diagnóstico sem cadastro
+        </Button>
       </div>
 
       {error ? (
         <p className="text-sm text-destructive" role="alert">
           {error}
         </p>
+      ) : null}
+
+      {showUnregistered ? (
+        <UnregisteredDiagnosticForm
+          ticket={ticket}
+          ticketId={ticketFromQuery}
+          onCancel={() => {
+            setShowUnregistered(false);
+            if (ticketFromQuery) router.replace("/dashboard/diagnosticos" as Route);
+          }}
+        />
       ) : null}
 
       {items === null && !error ? (
@@ -98,99 +106,57 @@ export function DiagnosticCompanies() {
         </div>
       ) : null}
 
-      {items && inProgress.length > 0 ? (
+      {openDiagnostics.length > 0 ? (
         <section className="space-y-3" aria-labelledby="in-progress-title">
           <h2 id="in-progress-title" className="text-lg font-medium">
             Diagnósticos em andamento
           </h2>
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-            {inProgress.map((item) => {
-              const diagnostic = item.open_diagnostic!;
-              return (
-                <Card key={diagnostic.id} className="rounded-xl">
-                  <CardContent className="space-y-4 pt-6">
-                    <div>
-                      <p className="text-xs text-muted-foreground">Empresa</p>
-                      <p className="font-medium">{item.legal_name}</p>
-                    </div>
-                    <ProgressIndicator value={diagnostic.progress} label="Progresso" />
-                    <p className="text-xs text-muted-foreground">
-                      Última atualização: {formatDateTime(diagnostic.updated_at)}
-                    </p>
-                    <Link
-                      href={`/dashboard/diagnosticos/${diagnostic.id}` as Route}
-                      className="inline-flex w-full"
-                    >
-                      <Button className="w-full" size="lg">
-                        Continuar diagnóstico
-                      </Button>
-                    </Link>
-                  </CardContent>
-                </Card>
-              );
-            })}
+            {openDiagnostics.map((diagnostic) => (
+              <Card key={diagnostic.id} className="rounded-xl">
+                <CardContent className="space-y-4 pt-6">
+                  <div>
+                    <p className="text-xs text-muted-foreground">Empresa</p>
+                    <p className="font-medium">{diagnostic.company_name}</p>
+                  </div>
+                  <ProgressIndicator value={diagnostic.progress} label="Progresso" />
+                  <p className="text-xs text-muted-foreground">
+                    Última atualização: {formatDateTime(diagnostic.updated_at)}
+                  </p>
+                  <Link
+                    href={`/dashboard/diagnosticos/${diagnostic.id}` as Route}
+                    className="inline-flex w-full"
+                  >
+                    <Button className="w-full" size="lg">
+                      Continuar diagnóstico
+                    </Button>
+                  </Link>
+                </CardContent>
+              </Card>
+            ))}
           </div>
         </section>
       ) : null}
 
       {items ? (
-        <section className="space-y-3" aria-labelledby="companies-title">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-            <h2 id="companies-title" className="text-lg font-medium">
-              Empresas da sua carteira
-            </h2>
-            <div className="relative w-full sm:max-w-sm">
-              <Search
-                className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
-                aria-hidden
-              />
-              <label htmlFor="company-search" className="sr-only">
-                Pesquisar empresa
-              </label>
-              <Input
-                id="company-search"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder="Razão social, CNPJ ou segmento"
-                className="pl-8"
-              />
-            </div>
-          </div>
-
-          {focusCompanyId && !query ? (
-            <p className="text-xs text-muted-foreground">
-              Mostrando a empresa selecionada.{" "}
-              <Link href={"/dashboard/diagnosticos" as Route} className="text-primary hover:underline">
-                Ver todas
-              </Link>
-            </p>
-          ) : null}
-
+        <section className="space-y-3" aria-labelledby="assignments-title">
+          <h2 id="assignments-title" className="text-lg font-medium">
+            Atribuições
+          </h2>
           {items.length === 0 ? (
             <EmptyState
-              icon={Building2}
-              title="Nenhuma empresa na sua carteira"
-              description="Os diagnósticos são feitos para empresas vinculadas a você. Faça um pré-cadastro ou peça ao administrador para vincular empresas."
-              action={
-                <Link href="/dashboard/empresas" className="inline-flex">
-                  <Button variant="outline">Ir para Empresas</Button>
-                </Link>
-              }
-            />
-          ) : filtered.length === 0 ? (
-            <EmptyState
-              icon={Search}
-              title="Nenhuma empresa encontrada"
-              description="Revise o termo pesquisado."
+              icon={ClipboardList}
+              title="Nenhuma solicitação atribuída"
+              description="As atribuições de diagnóstico aparecem aqui. Você também pode iniciar um diagnóstico de empresa que ainda não tem cadastro."
             />
           ) : (
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-              {filtered.map((item) => (
-                <CompanyCard
-                  key={item.company_id}
+              {items.map((item) => (
+                <AssignmentCard
+                  key={item.ticket_id}
                   item={item}
-                  starting={starting === item.company_id}
-                  onStart={() => void start(item)}
+                  starting={starting === item.ticket_id}
+                  onStart={() => void startRegistered(item)}
                 />
               ))}
             </div>
@@ -201,12 +167,12 @@ export function DiagnosticCompanies() {
   );
 }
 
-function CompanyCard({
+function AssignmentCard({
   item,
   starting,
   onStart,
 }: {
-  item: DiagnosticCompanyItem;
+  item: DiagnosticAssignmentItem;
   starting: boolean;
   onStart: () => void;
 }) {
@@ -216,62 +182,33 @@ function CompanyCard({
       <CardContent className="flex flex-1 flex-col gap-4 pt-6">
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">
-            <p className="font-medium leading-snug">{item.legal_name}</p>
-            {item.registration_status === "pre_registered" ? (
-              <Badge variant="warning">Pré-cadastro</Badge>
-            ) : null}
+            <p className="font-medium leading-snug">
+              {item.company_name || item.visitor_name || item.subject}
+            </p>
+            <Badge variant="outline">
+              #{String(item.ticket_number).padStart(4, "0")}
+            </Badge>
+            {!item.registered ? <Badge variant="warning">Sem cadastro</Badge> : null}
           </div>
-          {item.trade_name ? (
-            <p className="text-sm text-muted-foreground">{item.trade_name}</p>
-          ) : null}
-          <dl className="grid gap-0.5 pt-1 text-xs text-muted-foreground">
-            <div>
-              <dt className="inline">CNPJ: </dt>
-              <dd className="inline text-foreground">{formatCnpj(item.tax_id)}</dd>
-            </div>
-            <div>
-              <dt className="inline">Segmento: </dt>
-              <dd className="inline text-foreground">{item.sector || "Não informado"}</dd>
-            </div>
-          </dl>
+          <p className="text-sm text-muted-foreground">{item.subject}</p>
+          <p className="text-xs text-muted-foreground">
+            {item.visitor_name ?? "Contato"}
+            {item.visitor_email ? ` · ${item.visitor_email}` : ""}
+          </p>
         </div>
 
         {open ? (
-          <div className="space-y-2">
-            <ProgressIndicator value={open.progress} size="sm" label="Em andamento" />
-            <p className="text-xs text-muted-foreground">
-              Última atualização: {formatDateTime(open.updated_at)}
-            </p>
-          </div>
+          <ProgressIndicator value={open.progress} size="sm" label="Em andamento" />
         ) : item.open_by_other_agent ? (
           <p className="rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground">
             Há um diagnóstico em andamento conduzido por outro agente DMC.
           </p>
         ) : null}
 
-        {item.completed.length > 0 ? (
-          <details className="group text-sm">
-            <summary className="flex cursor-pointer list-none items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground">
-              <History className="size-3.5" aria-hidden />
-              Diagnósticos anteriores ({item.completed.length})
-            </summary>
-            <ul className="mt-2 space-y-1">
-              {item.completed.map((diagnostic) => (
-                <li key={diagnostic.id}>
-                  <Link
-                    href={`/dashboard/diagnosticos/${diagnostic.id}` as Route}
-                    className="flex items-center justify-between rounded-md px-2 py-1.5 text-xs hover:bg-accent"
-                  >
-                    <span>Concluído em {formatDateTime(diagnostic.completed_at)}</span>
-                    <span className="text-primary">Ver</span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </details>
-        ) : null}
-
-        <div className="mt-auto">
+        <div className="mt-auto flex flex-col gap-2">
+          <Link href={`/dashboard/suporte/${item.ticket_id}` as Route} className="text-xs text-primary hover:underline">
+            Abrir atendimento
+          </Link>
           {open ? (
             <Link href={`/dashboard/diagnosticos/${open.id}` as Route} className="inline-flex w-full">
               <Button className="w-full" size="lg">
@@ -283,19 +220,122 @@ function CompanyCard({
             <Button
               className="w-full"
               size="lg"
-              variant={item.completed.length > 0 ? "outline" : "default"}
               disabled={item.open_by_other_agent || starting}
               onClick={onStart}
             >
               <Play aria-hidden />
-              {starting
-                ? "Iniciando…"
-                : item.completed.length > 0
-                  ? "Iniciar novo diagnóstico"
-                  : "Iniciar diagnóstico"}
+              {starting ? "Iniciando…" : "Iniciar diagnóstico"}
             </Button>
           )}
         </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+function UnregisteredDiagnosticForm({
+  ticket,
+  ticketId,
+  onCancel,
+}: {
+  ticket: DiagnosticAssignmentItem | null;
+  ticketId: string | null;
+  onCancel: () => void;
+}) {
+  const router = useRouter();
+  const [legalName, setLegalName] = useState(ticket?.company_name ?? "");
+  const [taxId, setTaxId] = useState("");
+  const [email, setEmail] = useState(ticket?.visitor_email ?? "");
+  const [phone, setPhone] = useState(ticket?.phone ?? "");
+  const [representative, setRepresentative] = useState(ticket?.visitor_name ?? "");
+  const [saving, setSaving] = useState(false);
+  const [fieldError, setFieldError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setLegalName(ticket?.company_name ?? "");
+    setEmail(ticket?.visitor_email ?? "");
+    setPhone(ticket?.phone ?? "");
+    setRepresentative(ticket?.visitor_name ?? "");
+  }, [ticket]);
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    if (legalName.trim().length < 2) {
+      setFieldError("Informe a razão social.");
+      return;
+    }
+    if (!isValidCnpj(taxId)) {
+      setFieldError("CNPJ inválido.");
+      return;
+    }
+    setFieldError(null);
+    setSaving(true);
+    try {
+      const detail = await diagnosticsService.startUnregistered({
+        legal_name: legalName.trim(),
+        tax_id: taxId.replace(/\D/g, ""),
+        email: email.trim() || null,
+        phone: phone.replace(/\D/g, "") || null,
+        legal_representative: representative.trim() || null,
+        ticket_id: ticket?.ticket_id ?? ticketId,
+      });
+      router.push(`/dashboard/diagnosticos/${detail.id}` as Route);
+    } catch (error) {
+      toast.error(
+        error instanceof ApiError ? error.message : "Não foi possível iniciar o diagnóstico.",
+      );
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Card className="rounded-xl">
+      <CardHeader>
+        <CardTitle>Empresa sem cadastro</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <form onSubmit={(event) => void submit(event)} className="grid gap-4 md:grid-cols-2">
+          <label className="space-y-1 text-sm">
+            <span>Razão social</span>
+            <Input value={legalName} onChange={(event) => setLegalName(event.target.value)} />
+          </label>
+          <label className="space-y-1 text-sm">
+            <span>CNPJ</span>
+            <Input
+              inputMode="numeric"
+              value={formatCnpj(taxId)}
+              onChange={(event) => setTaxId(event.target.value)}
+            />
+          </label>
+          <label className="space-y-1 text-sm">
+            <span>Responsável</span>
+            <Input
+              value={representative}
+              onChange={(event) => setRepresentative(event.target.value)}
+            />
+          </label>
+          <label className="space-y-1 text-sm">
+            <span>E-mail</span>
+            <Input value={email} onChange={(event) => setEmail(event.target.value)} />
+          </label>
+          <label className="space-y-1 text-sm">
+            <span>Telefone</span>
+            <Input value={phone} onChange={(event) => setPhone(event.target.value)} />
+          </label>
+          {fieldError ? (
+            <p className="text-sm text-destructive md:col-span-2" role="alert">
+              {fieldError}
+            </p>
+          ) : null}
+          <div className="flex flex-wrap gap-2 md:col-span-2">
+            <Button type="submit" disabled={saving}>
+              {saving ? "Iniciando…" : "Iniciar diagnóstico"}
+            </Button>
+            <Button type="button" variant="outline" onClick={onCancel}>
+              Cancelar
+            </Button>
+          </div>
+        </form>
       </CardContent>
     </Card>
   );

@@ -57,7 +57,7 @@ export const DASHBOARD_NAV_ITEMS: DashboardNavItem[] = [
     label: "Diagnósticos",
     shortLabel: "DMC",
     icon: ClipboardCheck,
-    roles: ["dmc_agent"],
+    roles: DMC_AND_ADMIN,
   },
   {
     href: "/dashboard/oportunidades",

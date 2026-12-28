@@ -13,6 +13,7 @@ export type DmcTicket = {
   visitor_email: string | null;
   phone: string | null;
   position: string | null;
+  address: string | null;
   user_id: string | null;
   company_id: string | null;
   assigned_agent_id: string | null;
@@ -125,6 +126,7 @@ export type DmcQueueAgent = {
   user_id: string;
   name: string | null;
   email: string | null;
+  role?: "admin" | "dmc_agent";
   is_active: boolean;
   available: boolean;
   queue_position: number;
@@ -314,6 +316,13 @@ export const dmcAdminService = {
     return api.post<{ items: DmcTicket[]; total: number }>(
       `/admin/dmc/tickets/${ticketId}/assign`,
       { agent_user_id: agentUserId },
+      { auth: true },
+    );
+  },
+  unassignTicket(ticketId: string) {
+    return api.post<{ items: DmcTicket[]; total: number }>(
+      `/admin/dmc/tickets/${ticketId}/unassign`,
+      {},
       { auth: true },
     );
   },

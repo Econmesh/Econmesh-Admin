@@ -664,7 +664,12 @@ export type SupportTicketSource = "internal" | "external" | "contact_request" | 
 
 export type SupportContactInterest = "dmc" | "mri";
 
-export type SupportMessageType = "user_message" | "admin_reply" | "agent_reply" | "internal_note";
+export type SupportMessageType =
+  | "user_message"
+  | "admin_reply"
+  | "agent_reply"
+  | "internal_note"
+  | "system_event";
 
 export interface SupportTicket {
   id: string;
@@ -704,7 +709,7 @@ export interface SupportMessage {
   id: string;
   ticket_id: string;
   author_id: string;
-  author_role: "user" | "admin" | "visitor";
+  author_role: "user" | "admin" | "visitor" | "dmc_agent" | "system";
   author_name?: string | null;
   message_type: SupportMessageType;
   body: string;
