@@ -103,7 +103,9 @@ export function UserDetailView({
           </CardContent>
         </Card>
 
-        {user.role === "dmc_agent" ? <DmcAgentPanel userId={user.id} /> : null}
+        {user.role === "dmc_agent" || user.role === "admin" ? (
+          <DmcAgentPanel userId={user.id} />
+        ) : null}
 
         <UserAccessGrantCard userId={user.id} />
 

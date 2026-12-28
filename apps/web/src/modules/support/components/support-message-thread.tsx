@@ -42,14 +42,16 @@ export function SupportMessageThread({ messages, autoScroll }: Props) {
       {messages.map((msg) => {
         const isUser = msg.message_type === "user_message";
         const isInternal = msg.message_type === "internal_note";
+        const isSystem = msg.message_type === "system_event";
         const isAdmin = msg.message_type === "admin_reply";
+        const isAgent = msg.message_type === "agent_reply";
 
         return (
           <div
             key={msg.id}
             className={cn(
               "flex",
-              isInternal ? "justify-center" : isUser ? "justify-start" : "justify-end",
+              isInternal || isSystem ? "justify-center" : isUser ? "justify-start" : "justify-end",
             )}
           >
             <div
@@ -57,9 +59,13 @@ export function SupportMessageThread({ messages, autoScroll }: Props) {
                 "max-w-[85%] rounded-2xl px-4 py-2 text-sm shadow-sm",
                 isInternal &&
                   "rounded-md border border-amber-300/60 bg-amber-50 text-amber-950 dark:bg-amber-950/40 dark:text-amber-50",
+                isSystem &&
+                  "rounded-md border border-border bg-muted/60 text-muted-foreground",
                 isUser && "rounded-bl-md bg-muted",
                 isAdmin &&
                   "rounded-br-md bg-emerald-100 text-emerald-950 dark:bg-emerald-950 dark:text-emerald-50",
+                isAgent &&
+                  "rounded-br-md bg-sky-100 text-sky-950 dark:bg-sky-950 dark:text-sky-50",
               )}
             >
               {isInternal && (
@@ -67,7 +73,12 @@ export function SupportMessageThread({ messages, autoScroll }: Props) {
                   Nota interna — só admins
                 </p>
               )}
-              {msg.author_name && !isInternal && (
+              {isSystem && (
+                <p className="mb-1 text-[10px] font-bold uppercase tracking-wide">
+                  Histórico de atribuição
+                </p>
+              )}
+              {msg.author_name && !isInternal && !isSystem && (
                 <p className="mb-1 text-xs font-semibold opacity-80">{msg.author_name}</p>
               )}
               {isInternal && msg.author_name && (

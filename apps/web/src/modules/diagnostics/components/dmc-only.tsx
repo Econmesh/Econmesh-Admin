@@ -7,16 +7,18 @@ import { EmptyState } from "@/components/feedback/empty-state";
 import { PageSkeleton } from "@/components/feedback/page-skeleton";
 import { useAuth } from "@/hooks/use-auth";
 
-/** O diagnóstico é exclusivo do perfil Agente DMC (o backend também valida). */
+const DMC_OPERATOR_ROLES = new Set(["admin", "dmc_agent"]);
+
+/** Diagnóstico disponível para administradores e agentes DMC. */
 export function DmcOnly({ children }: { children: ReactNode }) {
   const { user, isLoading } = useAuth();
   if (isLoading || !user) return <PageSkeleton />;
-  if (user.role !== "dmc_agent") {
+  if (!DMC_OPERATOR_ROLES.has(user.role)) {
     return (
       <EmptyState
         icon={ShieldAlert}
         title="Acesso restrito"
-        description="O Diagnóstico de Maturidade Circular é realizado pelos Agentes DMC."
+        description="O Diagnóstico de Maturidade Circular é realizado por administradores e agentes DMC."
       />
     );
   }

@@ -242,6 +242,30 @@ export type DiagnosticDetail = DiagnosticSummary & {
   can_edit: boolean;
 };
 
+export type DiagnosticAssignmentItem = {
+  ticket_id: string;
+  ticket_number: number;
+  subject: string;
+  status: string;
+  company_name: string | null;
+  company_id: string | null;
+  visitor_name: string | null;
+  visitor_email: string | null;
+  phone: string | null;
+  registered: boolean;
+  open_diagnostic: DiagnosticSummary | null;
+  open_by_other_agent: boolean;
+};
+
+export type DiagnosticUnregisteredPayload = {
+  legal_name: string;
+  tax_id: string;
+  email?: string | null;
+  phone?: string | null;
+  legal_representative?: string | null;
+  ticket_id?: string | null;
+};
+
 export type DiagnosticCompanyItem = {
   company_id: string;
   legal_name: string;
@@ -251,6 +275,7 @@ export type DiagnosticCompanyItem = {
   city: string | null;
   state: string | null;
   registration_status: "pre_registered" | "complete";
+  in_portfolio: boolean;
   open_diagnostic: DiagnosticSummary | null;
   open_by_other_agent: boolean;
   completed: DiagnosticSummary[];
@@ -459,6 +484,14 @@ export const diagnosticsService = {
       auth: true,
     });
   },
+  assignments() {
+    return api.get<{ items: DiagnosticAssignmentItem[]; total: number }>(`${BASE}/assignments`, {
+      auth: true,
+    });
+  },
+  startUnregistered(payload: DiagnosticUnregisteredPayload) {
+    return api.post<DiagnosticDetail>(`${BASE}/unregistered`, payload, { auth: true });
+  },
   list(params: { company_id?: string; status?: DiagnosticStatus } = {}) {
     const search = new URLSearchParams();
     if (params.company_id) search.set("company_id", params.company_id);
@@ -470,8 +503,12 @@ export const diagnosticsService = {
     );
   },
   /** Inicia o diagnóstico — ou devolve o que já está em andamento. */
-  start(companyId: string) {
-    return api.post<DiagnosticDetail>(BASE, { company_id: companyId }, { auth: true });
+  start(companyId: string, ticketId?: string) {
+    return api.post<DiagnosticDetail>(
+      BASE,
+      { company_id: companyId, ticket_id: ticketId ?? null },
+      { auth: true },
+    );
   },
   get(id: string) {
     return api.get<DiagnosticDetail>(`${BASE}/${id}`, { auth: true });
